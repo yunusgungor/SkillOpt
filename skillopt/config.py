@@ -221,13 +221,30 @@ def _resolve_layer_format_duplicates(cfg: dict) -> None:
     """Prefer canonical structured keys over equivalent flat keys in a layer."""
     for dotted, flat_key in _FLATTEN_MAP.items():
         if _nested_key_present(cfg, dotted):
+            # ``env.name``'s flat alias is ``env`` — which is also the name of
+            # the structured ``env`` section itself. Never remove a section
+            # container; only remove genuine flat aliases (scalars).
+            if isinstance(cfg.get(flat_key), dict):
+                continue
             cfg.pop(flat_key, None)
 
 
 def _drop_base_keys_overridden_by_layer(base: dict, override: dict) -> None:
     """Honor child precedence when inheritance mixes flat and structured YAML."""
     for dotted, flat_key in _FLATTEN_MAP.items():
-        if flat_key in override or _nested_key_present(override, dotted):
+        if _nested_key_present(override, dotted):
+            # Structured child value wins over the same setting in the base
+            # (in either representation). ``env.name``'s flat alias is the
+            # ``env`` section container itself, so only pop the base's flat
+            # alias when it is a genuine scalar — never a section dict.
+            if not isinstance(base.get(flat_key), dict):
+                base.pop(flat_key, None)
+            _remove_nested_key(base, dotted)
+        elif flat_key in override:
+            if isinstance(override[flat_key], dict):
+                # The child repeats the whole section; per-key precedence is
+                # applied by ``_deep_merge``, so keep the base section intact.
+                continue
             base.pop(flat_key, None)
             _remove_nested_key(base, dotted)
 
